@@ -15,10 +15,14 @@ def _iter_registry_values(registry: Any, attr: str) -> Iterable[Any]:
     items = getattr(registry, attr, None)
     if items is None:
         return ()
+    # In newer HA versions, registry.devices and registry.entities are iterable
+    # collections of entries. Accessing .values() triggers a deprecation warning.
+    if isinstance(items, dict):
+        return list(items.values())
+    if isinstance(items, Iterable) and not isinstance(items, str):
+        return list(items)
     if hasattr(items, "values"):
         return list(items.values())
-    if isinstance(items, Iterable):
-        return list(items)
     return ()
 
 
@@ -95,11 +99,17 @@ def collect_household_impact(
             dev_key = getattr(device_entry, "id", None)
             if dev_key is None:
                 dev_key = id(device_entry)
-            dev_ces = getattr(device_entry, "config_entries", None) or ()
+
+            # Handle deprecation of config_entries in favor of config_entry_id
+            if ce_id := getattr(device_entry, "config_entry_id", None):
+                dev_ces = (ce_id,)
+            else:
+                dev_ces = getattr(device_entry, "config_entries", None) or ()
+
             matched_domains = {
-                entry_to_domain[ce_id]
-                for ce_id in dev_ces
-                if ce_id in entry_to_domain
+                entry_to_domain[cid]
+                for cid in dev_ces
+                if cid in entry_to_domain
             }
             for domain, known_dev_ids in entity_device_ids.items():
                 if dev_key in known_dev_ids:
